@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>面談アルゴリズムの直し方</title>
+<meta name="claude:search" content="面談を自動で組むアルゴリズムのバグと、その直し方を説明するページ。全部の組み合わせを試して終わらなかった処理を、日数の少ないほうから試す時間上限つきの探索に変えた流れを、図と手順で見せる。面接で話すための要点と想定質問もある。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1514);--ink:light-dark(#18201f,#e6eeec);--mut:light-dark(#55625f,#a3b3af);--teal:light-dark(#0f766e,#5fd3c4);--field:light-dark(#e7f4f2,#132826);--line:light-dark(#d8e2e0,#26403c);--bad:light-dark(#b42318,#ff8a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.25;margin:0 0 12px;font-weight:800}
+h2{font-size:clamp(22px,2.6vw,28px);line-height:1.35;margin:0 0 14px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{color:var(--mut);font-size:17px}
+.hero{background:var(--field)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.card{border:1px solid var(--line);border-radius:12px;padding:20px;background:var(--bg)}
+.tag{display:inline-block;font-size:13px;font-weight:700;color:var(--teal);margin-bottom:4px}
+.bad{color:var(--bad)}
+ol,ul{margin:0 0 12px;padding-left:1.4em}li{margin:4px 0}
+.bars{display:flex;flex-direction:column;gap:14px;margin:18px 0 6px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr);align-items:center;gap:12px}
+.bar span{font-size:14px;color:var(--mut)}
+.bar div{height:34px;border-radius:6px;display:flex;align-items:center;padding:0 12px;font-weight:700;color:#fff;font-size:14px;white-space:nowrap}
+.steps{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.step{flex:1 1 150px;border-radius:10px;padding:14px;border:2px solid var(--line)}
+.step b{display:block;font-size:22px}
+.step.no{opacity:.75}.step.yes{border-color:var(--teal);background:var(--field)}
+.qa dt{font-weight:700;margin-top:14px}.qa dd{margin:4px 0 0}
+.files code{font-size:14px}
+</style>
+</head>
+<body>
+
+<section class="band hero">
+  <div class="wrap">
+    <span class="tag">interview-scheduler ／ 2026-12-21</span>
+    <h1>面談を組む処理を、<br>「終わる探索」に作り直した</h1>
+    <p class="lead">前の版は全部の組み合わせを試していたので、生徒が20人ほどになると終わらずに画面が固まっていた。日数の少ないほうから試す、時間の上限つきの探索に変えて、同じ条件が数ミリ秒で終わるようにした。</p>
+    <div class="bars" aria-label="生徒20人・14日のときにかかった時間">
+      <div class="bar"><span>前の版</span><div style="width:100%;background:var(--bad)">20秒たっても終わらない</div></div>
+      <div class="bar"><span>直したあと</span><div style="width:max(8%,9em);background:var(--teal)">4〜6ミリ秒</div></div>
+    </div>
+    <p class="lead" style="font-size:14px">生徒20人・14日・1日5人まで、ランダムな入力での測定</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>30秒で話すなら</h2>
+    <ol>
+      <li>前の版は「全部の組み合わせを試す」作りで、20人くらいになると終わらなかった</li>
+      <li>日数の少ないほうから「その日数で全員入るか」を試す、時間の上限つきの探索に作り直した。見つかった日数が最小</li>
+      <li>あわせて、「休憩を最小化」で1日1人の案が出る問題と、候補の時刻が抜ける問題も直した</li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" style="background:var(--field)">
+  <div class="wrap">
+    <h2>しくみ：日数の少ないほうから試す</h2>
+    <p>例：生徒10人、1日の上限5人。少なくとも2日は要るので、2日から試す。</p>
+    <div class="steps" aria-label="日数を1つずつ増やして試す流れ">
+      <div class="step no"><span class="tag">2日で試す</span><b>入らない</b>どの2日を選んでも、全員は入れない</div>
+      <div class="step yes"><span class="tag">3日で試す</span><b>入った</b>ここで止める。3日が最小</div>
+      <div class="step no"><span class="tag">同じ3日の中で</span><b>すき間を詰める</b>面談を動かして、待ち時間を短くする</div>
+    </div>
+    <ol>
+      <li><b>全員入るかを先に確かめる。</b>候補の少ない生徒から順に入れ、詰まったら1つ戻ってやり直す（入れにくい人を先に決めると、行き詰まりが早く見つかる）</li>
+      <li><b>入らなければ、できるだけ多く入る生徒にしぼる。</b>残り全員を入れても今のいちばんに届かない枝は打ち切る</li>
+      <li><b>日数の少ないほうから試す。</b>日ごとに「来られる生徒」をビットで表し、選んだ日を全部足しても全員そろわない組み合わせは、中を試す前に捨てる</li>
+      <li><b>同じ日数の中で、すき間を詰める。</b>1人を別の枠に動かす／邪魔な1人と2人同時に動かす、を減らなくなるまで繰り返す</li>
+      <li><b>どの段階でも時間の上限（1.5秒）を見る。</b>超えたら、それまでのいちばん良い案を返す</li>
+    </ol>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>直したバグは4つ</h2>
+    <div class="grid">
+      <div class="card">
+        <span class="tag">1 ／ いちばん大きい</span>
+        <h3>人数が多いと終わらない</h3>
+        <p><span class="bad">前：</span>生徒1人ずつ「どの枠に入れるか／入れないか」を全部試していた。20人・1人20枠だと、組み合わせはおよそ21の20乗。上限も打ち切りもなかった。</p>
+        <p><b>今：</b>上の「しくみ」のとおり。時間の上限つきで、必ず答えが返る。</p>
+      </div>
+      <div class="card">
+        <span class="tag">2</span>
+        <h3>「休憩を最小化」で1日1人になる</h3>
+        <p><span class="bad">前：</span>すき間を同じ日の中でしか数えないので、1日1人ずつ散らすとすき間が0になり、それが最良になっていた。</p>
+        <p><b>今：</b>日数を「最小 + 1日まで」に制限してから、すき間を最小にする。画面の名前も「休憩を最小化（1日多くてもよい）」にした。</p>
+      </div>
+      <div class="card">
+        <span class="tag">3</span>
+        <h3>日数が同じ案どうしを比べていない</h3>
+        <p><span class="bad">前：</span>日数が同じなら最初に見つかった案のまま。面談の間が空いていても詰めなかった。</p>
+        <p><b>今：</b>同じ日数のほかの組み合わせも試し、すき間が短いほうを選ぶ。</p>
+      </div>
+      <div class="card">
+        <span class="tag">4</span>
+        <h3>候補の時刻が抜ける</h3>
+        <p><span class="bad">前：</span>面談の長さずつ区切ったので、45分だと 16:00・16:45 しか試さず 16:15 や 16:30 が抜けた。16:00〜17:00 と 17:00〜18:00 に分けて入れると、17:00 をまたぐ面談が候補にならなかった。</p>
+        <p><b>今：</b>分けて入れた時間をつなげ、始まりを15分刻みで試す。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--field)">
+  <div class="wrap">
+    <h2>確かめたこと</h2>
+    <ul>
+      <li>小さいケース300個を、全部の組み合わせを試す方法と比べた：<b>入れられた人数と日数は、すべて最適と一致</b></li>
+      <li>すき間の長さは、300個中3個で最適より少し長かった（近くを試して改善していくやり方のため）</li>
+      <li>重なり・1日の上限・同じ生徒が2回入っていないか、を全ケースで確かめて問題なし</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>聞かれそうなこと</h2>
+    <dl class="qa">
+      <dt>最適だと言い切れる？</dt>
+      <dd>人数と日数は、時間内に探しきれれば最適（小さいケースで全探索と一致）。すき間の短さは近くを試して改善するので、最適より少し長いこともある。時間切れのときは「それまでのいちばん良い案」。</dd>
+      <dt>全探索をやめたのに、なぜ日数が最小と言える？</dt>
+      <dd>日数の少ないほうから順に「その日数で全員入るか」を試しているから。m 日で見つからず m+1 日で見つかれば、m+1 が最小。</dd>
+      <dt>なぜ時間の上限を入れた？</dt>
+      <dd>この問題は人数が増えると組み合わせが急に増えるので、どんな入力でも必ず答えを返すため。ブラウザで動かすので、画面が固まらないことを優先した。</dd>
+      <dt>後継の mendan との関係は？</dt>
+      <dd>mendan はこの考え方をそのまま使い、バックエンド（Supabase）と、生徒がスマホで入力する画面を足したもの。</dd>
+    </dl>
+    <p class="files" style="margin-top:24px;color:var(--mut);font-size:14px">直したファイル：<code>app/utils/logic.js</code>（組む処理）、<code>app/contexts/ScheduleContext.js</code>（候補づくり）、<code>app/components/ControlPanel.js</code>（モードの名前）</p>
+  </div>
+</section>
+
+</body>
+</html>

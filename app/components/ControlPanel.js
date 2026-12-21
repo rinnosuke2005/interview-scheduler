@@ -72,12 +72,13 @@ export default function ControlPanel() {
           <div className="flex flex-col gap-1.5">
             <Label>最適化モード</Label>
             <Select value={algorithm} onValueChange={setAlgorithm}>
-              <SelectTrigger className="w-44">
+              <SelectTrigger className="w-60">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="minimizeDays">日数を最小化</SelectItem>
-                <SelectItem value="minimizeBreaks">休憩時間を最小化</SelectItem>
+                {/* 日数を無制限に増やすと「1日1人」の案が最良になってしまうため、最小 + 1日までにしている */}
+                <SelectItem value="minimizeBreaks">休憩を最小化（1日多くてもよい）</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -1,7 +1,7 @@
 // app/contexts/ScheduleContext.js
 "use client";
 import { createContext, useState, useContext } from "react";
-import { optimizeAlg, generateSlots } from "../utils/logic"; // さっき作ったロジックを読み込む
+import { optimizeAlg, generateSlots, mergeRanges } from "../utils/logic";
 
 // 1. Contextを作る
 const ScheduleContext = createContext();
@@ -66,29 +66,42 @@ export const ScheduleProvider = ({ children }) => {
     let allCandidates = [];
     const duration = interviewTime ? parseInt(interviewTime) : 30;
 
-    studentEvents.forEach((studentEvent) => {
-      teacherEvents.forEach((teacherEvent) => {
-        const intersectStart = new Date(
-          Math.max(studentEvent.start.getTime(), teacherEvent.start.getTime()),
-        );
-        const intersectEnd = new Date(
-          Math.min(studentEvent.end.getTime(), teacherEvent.end.getTime()),
-        );
+    // 講師・生徒それぞれ、分けて入れた時間帯をつなげてから重なりを取る
+    // （16:00〜17:00 と 17:00〜18:00 に分かれていても、17:00 をまたぐ面談を候補にできる）
+    const teacherRanges = mergeRanges(teacherEvents);
+    const eventsByStudent = new Map();
+    studentEvents.forEach((e) => {
+      if (!eventsByStudent.has(e.resourceId)) eventsByStudent.set(e.resourceId, []);
+      eventsByStudent.get(e.resourceId).push(e);
+    });
 
-        if (intersectStart < intersectEnd) {
-          const slots = generateSlots(intersectStart, intersectEnd, duration);
-          slots.forEach((slot) => {
-            allCandidates.push({
-              id: Date.now() + Math.random(),
-              title: `決定: ${studentEvent.title}`,
-              start: slot.start,
-              end: slot.end,
-              resourceId: "result",
-              color: "#ff9f89",
-              studentId: studentEvent.resourceId,
+    eventsByStudent.forEach((events, studentId) => {
+      const title = events[0].title;
+      mergeRanges(events).forEach((studentRange) => {
+        teacherRanges.forEach((teacherRange) => {
+          const intersectStart = new Date(
+            Math.max(studentRange.start.getTime(), teacherRange.start.getTime()),
+          );
+          const intersectEnd = new Date(
+            Math.min(studentRange.end.getTime(), teacherRange.end.getTime()),
+          );
+
+          if (intersectStart < intersectEnd) {
+            // 始まりは15分刻みで試す（面談の長さごとに区切ると、間の時刻が候補から抜けるため）
+            const slots = generateSlots(intersectStart, intersectEnd, duration, 15);
+            slots.forEach((slot) => {
+              allCandidates.push({
+                id: Date.now() + Math.random(),
+                title: `決定: ${title}`,
+                start: slot.start,
+                end: slot.end,
+                resourceId: "result",
+                color: "#ff9f89",
+                studentId,
+              });
             });
-          });
-        }
+          }
+        });
       });
     });
 
